@@ -81,7 +81,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 #legBtn{position:absolute;top:10px;inset-inline-start:110px;z-index:1000;background:var(--land);color:var(--ink);font-weight:500;box-shadow:0 1px 4px rgba(0,0,0,.3)}
 #legCard{position:absolute;top:52px;inset-inline-start:10px;z-index:1001;width:min(340px,calc(100% - 20px));max-height:70%;overflow:auto;background:var(--land);color:var(--ink);border-radius:10px;padding:10px 12px;box-shadow:0 2px 12px rgba(0,0,0,.35)}
 .lh{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
-@media(max-width:760px){#legBtn{inset-inline-start:10px}#legCard{top:52px}}
+#app.full #legBtn{inset-inline-start:150px}
+@media(max-width:760px){#legBtn,#app.full #legBtn{inset-inline-start:10px}#legCard{top:52px}}
 .leaflet-container{font:inherit;background:var(--land)}
 .leaflet-tooltip{font:13px Rubik,sans-serif}
 .sign{background:none;border:0}
@@ -321,12 +322,12 @@ function drawMarks(){
   }
   // one chip per street: no chip on top of another, and none near a chip with mostly the same lines
   cand.sort((x,y)=>y[4]-x[4]);
-  const MIN = z>=17?90:z>=16?130:z>=15?190:280;
+  const MIN = z>=17?110:z>=16?170:z>=15?250:340;
   const placed=[];
   const like=(a,b)=>{ if(a===b) return 1; let n=0; const sb=new Set(b); for(const i of a) if(sb.has(i)) n++; return n/Math.max(a.length,b.length) };
   for(const [a,o,key,ls] of cand){
     const pt = map.latLngToContainerPoint([a,o]), w=chipW(ls), h=22, x=pt.x-w/2, y=pt.y-h/2;
-    if(placed.some(q=>{ const d=Math.hypot(q.x-pt.x,q.y-pt.y); return d<MIN*0.55 || (d<MIN*2 && like(q.ls,ls)>=.6) })) continue;
+    if(placed.some(q=>{ const d=Math.hypot(q.x-pt.x,q.y-pt.y); return d<MIN*0.55 || (d<MIN*2.2 && like(q.ls,ls)>=.5) })) continue;
     if(placed.some(q=>x<q.bx+q.w+8 && x+w+8>q.bx && y<q.by+q.h+6 && y+h+6>q.by)) continue;
     placed.push({x:pt.x,y:pt.y,bx:x,by:y,w,h,ls});
     gNums.addLayer(L.marker([a,o],{icon:L.divIcon({className:'chip',html:chipHtml(ls),iconSize:[0,0]}),interactive:false,keyboard:false}));
