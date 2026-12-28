@@ -245,7 +245,7 @@ function dirOn(l, key){ const f=dirF(); if(f && (key==='1'||key==='2') && key!==
 function pieceOn(l, d){ return d==='b' ? (dirOn(l,'1')||dirOn(l,'2')) : dirOn(l, DIRKEY(d)) }
 function lineCount(l){ let n=0; for(const k of Object.keys(l.hd)) if(dirOn(l,k)) n+=dirTrips(l,k); return n }
 
-function filters(){
+function filters(anyTime){
   const k = new Set([...$('kinds').querySelectorAll('input:checked')].map(i=>i.value));
   const o = new Set([...$('ops').querySelectorAll('input:checked')].map(i=>i.value));
   const c = $('city').value, t = $('trait').value, qs = $('q').value.split(/[,\s]+/).map(x=>x.trim()).filter(Boolean);
@@ -254,6 +254,7 @@ function filters(){
   return D.lines.map((l,i)=>i).filter(i=>{const l=D.lines[i];
     if(only) { if(!sel.has(i)) return false }
     else if(!(k.has(l.kind)&&o.has(l.agency)&&(!c||l.cities.includes(c))&&(!t||l[t])&&(!qs.length||qs.some(q=>l.num===q||(qs.length===1&&l.num.startsWith(q)))))) return false;
+    if(anyTime) return true;
     const n = lineCount(l); count[i]=n; return n>0 || sel.has(i);
   });
 }
@@ -545,17 +546,42 @@ function busLoad(date){
     BUS.rides = j.rides.map(([li,vi,t0,dts,dla,dlo])=>{ const n=dla.length, t=new Int32Array(n), la=new Float64Array(n), lo=new Float64Array(n);
       let tt=t0, a=0, o=0; for(let k=0;k<n;k++){ if(k) tt+=dts[k-1]; a+=dla[k]; o+=dlo[k]; t[k]=tt; la[k]=a/1e5; lo[k]=o/1e5 }
       return {li,vi,t,la,lo,t0:t[0],t1:t[n-1]} });
+    BUS.per=new Int32Array(1440); for(const r of BUS.rides) for(const x of r.t) if(x>=0&&x<86400) BUS.per[Math.floor(x/60)]++;
     busDraw();
   }).catch(e=>{ $('busN').textContent='אין נתונים ליום הזה'; });
 }
-const GAP_MAX = 240;   // seconds between two reports; longer gaps aren't drawn as movement
+const GAP_MAX = 600;   // seconds between two reports; longer gaps aren't drawn as movement
+// buses move along their line's route between two reports, not in a straight line
+function routeOf(r){
+  if(r.route!==undefined) return r.route;
+  const pts=geo[r.li][r.vi]; if(!pts||pts.length<2){ r.route=null; return null }
+  const cum=new Float64Array(pts.length); for(let k=1;k<pts.length;k++){ cum[k]=cum[k-1]+Math.hypot((pts[k][0]-pts[k-1][0])*KLAT,(pts[k][1]-pts[k-1][1])*KLON) }
+  const s=new Float64Array(r.t.length); let j0=0, off=0;
+  for(let k=0;k<r.t.length;k++){
+    let best=1e9,bs=0,bj=j0; const y0=r.la[k]*KLAT,x0=r.lo[k]*KLON;
+    const from = k? Math.max(0,j0-3):0, to = k? Math.min(pts.length-1,j0+400):pts.length-1;
+    for(let j=from;j<to;j++){ const ay=pts[j][0]*KLAT,ax=pts[j][1]*KLON,by=pts[j+1][0]*KLAT,bx=pts[j+1][1]*KLON,dx=bx-ax,dy=by-ay,L2=dx*dx+dy*dy;
+      const f=L2?Math.max(0,Math.min(1,((x0-ax)*dx+(y0-ay)*dy)/L2)):0, d=Math.hypot(x0-ax-f*dx,y0-ay-f*dy);
+      if(d<best){best=d;bs=cum[j]+f*(cum[j+1]-cum[j]);bj=j} }
+    if(best>80) off++;
+    s[k]=k?Math.max(s[k-1],bs):bs; j0=bj;
+  }
+  r.route = off>r.t.length*.2 ? null : {pts,cum,s};
+  return r.route;
+}
+function atDist(R,d){ const c=R.cum; let lo=0,hi=c.length-1; while(hi-lo>1){const m=(lo+hi)>>1; if(c[m]<=d) lo=m; else hi=m}
+  const f=c[hi]>c[lo]?(d-c[lo])/(c[hi]-c[lo]):0, a=R.pts[lo], b=R.pts[hi];
+  return [a[0]+(b[0]-a[0])*f, a[1]+(b[1]-a[1])*f, Math.atan2((b[1]-a[1])*KLON,(b[0]-a[0])*KLAT)] }
 function busAt(r,T){
   if(T<r.t0-30||T>r.t1+60) return null;
   let lo=0,hi=r.t.length-1; while(hi-lo>1){const m=(lo+hi)>>1; if(r.t[m]<=T) lo=m; else hi=m}
-  if(T<=r.t[0]) return [r.la[0],r.lo[0],hi?brg(r,0,1):null];
-  if(T>=r.t1) { const n=r.t.length-1; return [r.la[n],r.lo[n],n?brg(r,n-1,n):null] }
-  const dt=r.t[hi]-r.t[lo]; if(dt>GAP_MAX) return (T-r.t[lo]<60)?[r.la[lo],r.lo[lo],brg(r,lo,hi)]:null;
-  const f=dt?(T-r.t[lo])/dt:0; return [r.la[lo]+(r.la[hi]-r.la[lo])*f, r.lo[lo]+(r.lo[hi]-r.lo[lo])*f, brg(r,lo,hi)];
+  const R=routeOf(r);
+  if(T<=r.t0) return R?atDist(R,R.s[0]):[r.la[0],r.lo[0],r.t.length>1?brg(r,0,1):null];
+  if(T>=r.t1){ const n=r.t.length-1; return R?atDist(R,R.s[n]):[r.la[n],r.lo[n],n?brg(r,n-1,n):null] }
+  const dt=r.t[hi]-r.t[lo]; if(dt>GAP_MAX && T-r.t[lo]>=60) return null;
+  const f=dt?Math.min(1,(T-r.t[lo])/dt):0;
+  if(R) return atDist(R, R.s[lo]+(R.s[hi]-R.s[lo])*f);
+  return [r.la[lo]+(r.la[hi]-r.la[lo])*f, r.lo[lo]+(r.lo[hi]-r.lo[lo])*f, brg(r,lo,hi)];
 }
 function brg(r,a,b){ const dy=(r.la[b]-r.la[a])*KLAT, dx=(r.lo[b]-r.lo[a])*KLON; return (dx||dy)?Math.atan2(dx,dy):null }
 let busPts=[];
@@ -564,7 +590,7 @@ function busDraw(){
   if(!$('lyBus').checked){ return }
   const m=Math.floor(BUS.t/60); $('busT').textContent=`${pad(Math.floor(m/60)%24)}:${pad(m%60)}`;
   if(!BUS.rides) return;
-  const vis=new Set(visible), z=map.getZoom(), big=z>=14, T=BUS.t;
+  const keep=count; const vis=new Set(filters(true)); count=keep; const z=map.getZoom(), big=z>=14, T=BUS.t;
   let n=0;
   for(const rd of BUS.rides){
     if(!vis.has(rd.li) || (sel.size && !sel.has(rd.li))) continue;
@@ -581,7 +607,9 @@ function busDraw(){
       cx.fillStyle=c; cx.strokeStyle='#fff'; cx.lineWidth=1.2; cx.beginPath(); cx.roundRect?cx.roundRect(pt.x+9,pt.y-8,w,15,3):cx.rect(pt.x+9,pt.y-8,w,15); cx.fill(); cx.stroke();
       cx.fillStyle='#fff'; cx.textBaseline='middle'; cx.fillText(txt,pt.x+12,pt.y) }
   }
-  $('busN').textContent = `${n} אוטובוסים בכביש · ${BUS.date} · מיקום שדווח בפועל`;
+  const mm=Math.min(1439,Math.floor(T/60)), near=[mm-12,mm-8,mm+8,mm+12].filter(x=>x>=0&&x<1440).map(x=>BUS.per[x]), ref=Math.max(...near,0);
+  const hole = BUS.per && ref>40 && BUS.per[mm]<ref*.3;
+  $('busN').textContent = `${n} אוטובוסים בכביש · ${BUS.date}` + (hole?' · בדקות האלה חסרים דיווחים במאגר, אז המיקום משוער בין הדיווח הקודם לבא':' · מיקום שדווח בפועל');
 }
 map.on('click',e=>{ if(!$('lyBus').checked||!busPts.length) return; const p=e.containerPoint; let best=null,bd=16;
   for(const q of busPts){const d=Math.hypot(q[0]-p.x,q[1]-p.y); if(d<bd){bd=d;best=q}}
@@ -614,6 +642,8 @@ $('busOpen').onclick=()=>{ busShow(true); if(matchMedia('(max-width:760px)').mat
 $('busX').onclick=()=>busShow(false);
 const _refresh = refresh; refresh = function(k){ _refresh(k); if($('lyBus').checked) busDraw() };
 drawRail(); drawStops(); refresh();
+// a link can open a view: #15/32.09/34.88 and #bus
+{ const h=location.hash.slice(1), m=h.match(/(\d+)\/([\d.]+)\/([\d.]+)/); if(m) map.setView([+m[2],+m[3]],+m[1]); if(/bus/.test(h)) busShow(true); if(/full/.test(h)) setFull(true) }
 }
 </script>
 </body>
