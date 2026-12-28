@@ -112,13 +112,14 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid 
 .poi i{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;color:#fff;font:800 12px/1 Rubik,sans-serif;font-style:normal;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.45);flex:none}
 .poi b{font:500 12px/1.1 Rubik,sans-serif;color:#13242e;background:rgba(255,255,255,.85);padding:1px 4px;border-radius:3px;max-width:160px;overflow:hidden;text-overflow:ellipsis}
 #busCv{position:absolute;inset:0;pointer-events:none;z-index:450}
-#busBar{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);z-index:1000;width:min(560px,calc(100% - 20px));background:var(--land);color:var(--ink);border-radius:12px;box-shadow:0 2px 12px rgba(0,0,0,.35);padding:8px 10px;display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:8px;align-items:center;font-size:13px}
+#busBar{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);z-index:1000;width:min(560px,calc(100% - 20px));background:var(--land);color:var(--ink);border-radius:12px;box-shadow:0 2px 12px rgba(0,0,0,.35);padding:8px 10px;display:grid;grid-template-columns:auto auto minmax(0,1fr) auto auto;gap:8px;align-items:center;font-size:13px}
 #busBar[hidden]{display:none}
 #busBar select{min-height:34px;font-size:14px;padding:4px 6px;width:auto}
 #busT{font-weight:800;font-size:16px;min-width:46px;text-align:center}
 #busBar .bn{grid-column:1/-1;color:var(--mute);font-size:12px;display:flex;justify-content:space-between;gap:8px}
 #busPlay{min-width:44px;font-size:16px}
-@media(max-width:760px){#busBar{bottom:64px;grid-template-columns:auto auto minmax(0,1fr)}#busBar #busSpeed{display:none}}
+#busPlay{min-width:44px;padding:4px 10px}
+@media(max-width:760px){#busBar{bottom:64px;grid-template-columns:auto auto minmax(0,1fr) auto}#busBar #busSpeed{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 
 :root[data-theme=dark] .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}
@@ -267,7 +268,7 @@ function tip(l,i){ return `קו ${esc(l.num)} · ${esc(l.agency)}${l.sparse?' ·
 function bandPopup(list){ return `<b>${list.length} קווים ברחוב הזה</b><div>${list.map(i=>{const l=D.lines[i];return `<button class="pl" data-i="${i}" style="background:${opColor[l.agency]}">${esc(l.num)}</button>`}).join('')}</div><p class="note">לחיצה על מספר בוחרת את הקו.</p>` }
 function drawLines(){
   gLines.clearLayers(); gSel.clearLayers(); visSet = new Map();
-  const dim = sel.size>0, W = 3, GAP = 3.6;
+  const busOn = $('lyBus').checked, dim = sel.size>0 || busOn, W = 3, GAP = 3.6;
   for(const i of visible){
     const l = D.lines[i], on = sel.has(i), c = opColor[l.agency];
     l.pieces.forEach((p,j)=>{
@@ -282,12 +283,12 @@ function drawLines(){
       const sh = shared(p[3]);
       if(sh && $('lyBand').checked && sh.length>CROWD){                 // crowded street: one band in a special colour, drawn once
         if(sh[0]!==i) return;                    // the first line of the set draws the band for all of them
-        gLines.addLayer(L.polyline(pts,{renderer:rend,color:BAND,weight:9,opacity:dim?.12:.8,lineCap:'butt'}).bindPopup(bandPopup(sh)).bindTooltip(`${sh.length} קווים ברחוב הזה. לחיצה מציגה אותם`,{sticky:true}));
+        gLines.addLayer(L.polyline(pts,{renderer:rend,color:BAND,weight:9,opacity:sel.size?.12:busOn?.3:.8,lineCap:'butt'}).bindPopup(bandPopup(sh)).bindTooltip(`${sh.length} קווים ברחוב הזה. לחיצה מציגה אותם`,{sticky:true}));
         return;
       }
       const n = sh ? sh.length : 1, rank = sh ? Math.max(0,sh.indexOf(i)) : 0;
       const off = (rank-(n-1)/2)*GAP;
-      const op = dim ? .1 : (alt ? .55 : .9);
+      const op = sel.size ? .1 : busOn ? .35 : (alt ? .55 : .9);
       gLines.addLayer(L.polyline(pts,{renderer:rend,color:c,weight:alt?2:W,opacity:op,offset:off,dashArray:l.sparse&&$('lyStyle').checked?'7 5':null}).on('click',()=>toggle(i)).bindTooltip(tip(l,i),{sticky:true}));
       if(l.direct&&$('lyStyle').checked) gLines.addLayer(L.polyline(pts,{renderer:rend,color:'#fff',weight:1,opacity:dim?.1:1,offset:off,interactive:false}));
     });
@@ -307,7 +308,7 @@ function drawMarks(){
   gNums.clearLayers(); gArr.clearLayers();
   const z = map.getZoom(), b = map.getBounds().pad(.05);
   const cand = [];
-  if($('lyNums').checked) for(const i of visible){
+  if($('lyNums').checked && !$('lyBus').checked) for(const i of visible){
     const l=D.lines[i], on=sel.has(i);
     if(sel.size && !on) continue;
     l.pieces.forEach((p,j)=>{
@@ -342,7 +343,7 @@ function drawMarks(){
       const sh = on ? null : shared(p[3]), band = sh && $('lyBand').checked && sh.length>CROWD;
       // arrows: selected lines, one-direction lines, and every directional piece only when zoomed in close
       const directional = p[1]!=='b';
-      if($('lyArrows').checked && !band && directional && (on ? z>=13 : (l.oneway ? z>=14 : z>=16)))
+      if($('lyArrows').checked && !$('lyBus').checked && !band && directional && (on ? z>=13 : (l.oneway ? z>=14 : z>=16)))
         for(const [a,o,d] of arrS[i][j]) if(b.contains([a,o])) gArr.addLayer(L.marker([a,o],{icon:arrow(d,c),interactive:false,keyboard:false}));
     });
   }
@@ -351,7 +352,7 @@ function drawMarks(){
 
 // ---------- places ----------
 const POI = {hub:['🚌','מסוף ומרכז תחבורה','#00695c',12,14], rail:['🚆','תחנת רכבת','#2b2b2b',11,13], lrt:['Ⓜ','תחנת רכבת קלה','#e30613',13,15],
-  hospital:['✚','בית חולים','#d32f2f',12,14], mall:['🛍','קניון','#c2185b',14,15], work:['🏢','אזור תעסוקה','#6d4c41',14,15], school:['🎓','בית ספר ומוסד לימוד','#3949ab',15,17]};
+  hospital:['✚','בית חולים','#d32f2f',12,14], mall:['🛍','קניון','#c2185b',14,15], work:['🏢','אזור תעסוקה','#6d4c41',14,15], school:['🎓','בית ספר ומוסד לימוד','#3949ab',16,17]};
 let poiList = [];
 for(const s of D.rail_stops) poiList.push([s[0],s[1],s[2],s[3]]);
 for(const h of (D.hubs||[])) poiList.push([h[0],h[1],h[2],'hub',`${h[4]} קווים מהמפה עוצרים כאן`]);
@@ -605,7 +606,7 @@ function busDraw(){
     cx.fillStyle=c; cx.strokeStyle='#fff'; cx.lineWidth=1.6; cx.fill(); cx.stroke(); cx.restore();
     if(big){ const txt=l.num; cx.font='800 11px Rubik,sans-serif'; const w=cx.measureText(txt).width+6;
       cx.fillStyle=c; cx.strokeStyle='#fff'; cx.lineWidth=1.2; cx.beginPath(); cx.roundRect?cx.roundRect(pt.x+9,pt.y-8,w,15,3):cx.rect(pt.x+9,pt.y-8,w,15); cx.fill(); cx.stroke();
-      cx.fillStyle='#fff'; cx.textBaseline='middle'; cx.fillText(txt,pt.x+12,pt.y) }
+      cx.fillStyle='#fff'; cx.textBaseline='middle'; cx.direction='ltr'; cx.textAlign='left'; cx.fillText(txt,pt.x+12,pt.y) }
   }
   const mm=Math.min(1439,Math.floor(T/60)), near=[mm-12,mm-8,mm+8,mm+12].filter(x=>x>=0&&x<1440).map(x=>BUS.per[x]), ref=Math.max(...near,0);
   const hole = BUS.per && ref>40 && BUS.per[mm]<ref*.3;
@@ -626,7 +627,7 @@ $('busPlay').onclick=()=>{ if(BUS.timer){busStop();busSync();return}
 $('busTime').addEventListener('input',e=>{ BUS.t=+e.target.value*60; busDraw() });
 $('busTime').addEventListener('change',busSync);
 $('busDate').addEventListener('change',e=>busLoad(e.target.value).then(busSync));
-function busShow(on){ $('lyBus').checked=on; $('busBar').hidden=!on; busSize();
+function busShow(on){ $('lyBus').checked=on; $('busBar').hidden=!on; busSize(); drawLines();
   if(!on){ busStop(); busDraw(); return }
   if(!BUS.days.length){ $('busN').textContent='טוען את רשימת הימים…';
     fetch(DATA_BASE+'positions/index.json').then(r=>r.ok?r.json():Promise.reject(r.status)).then(j=>{
